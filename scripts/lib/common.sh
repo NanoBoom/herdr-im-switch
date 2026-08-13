@@ -23,12 +23,22 @@ CONFIG_SEEDED=0
 IM_ZH_MACOS="im.rime.inputmethod.Squirrel.Hans"
 IM_ZH_WINDOWS="中文模式"
 
+# 英文输入法标识符
+IM_EN_MACOS="com.apple.keylayout.ABC"
+IM_EN_WINDOWS="英文模式"
+
 # 切换命令（不在 PATH 上时可写绝对路径）
 IM_CMD_MACOS="macism"
 IM_CMD_WINDOWS="im-select-mspy.exe"
 
 # 当前已经是目标输入法时跳过切换，避免重复调用外部命令
 IM_SKIP_IF_ACTIVE=1
+
+# agent 从当前焦点 pane 上退出时切回英文
+IM_EN_ON_AGENT_EXIT=1
+
+# 收到退出事件后等这么多毫秒再复查一遍 agent 是否真的走了（见 on-agent-detected.sh）
+IM_EN_SETTLE_MS=400
 
 # 写详细日志到 $HERDR_PLUGIN_STATE_DIR/im-switch.log
 IM_DEBUG=0
@@ -73,6 +83,17 @@ config_status() {
 }
 
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# 等待若干毫秒。macOS / GNU coreutils / Git Bash 的 sleep 都接受小数秒，
+# 万一碰上只认整数的实现，退化成睡 1 秒。
+settle() {
+  local ms="${1:-0}"
+  case "$ms" in
+    ''|*[!0-9]*) return 0 ;;
+  esac
+  [ "$ms" -gt 0 ] || return 0
+  sleep "$((ms / 1000)).$(printf '%03d' "$((ms % 1000))")" 2>/dev/null || sleep 1
+}
 
 _log_to_file() {
   [ "${IM_DEBUG:-0}" = "1" ] || return 0
@@ -121,6 +142,28 @@ json_str() {
     | sed 's/.*:[[:space:]]*"//; s/"$//'
 }
 
+# 取 JSON 中第一个 "key": true|false 的布尔值，输出 true 或 false，取不到则输出空。
+# 不能像 json_str 那样用 jq 的 `// empty` 兜底 —— false // empty 会得到 empty，
+# 把「明确的 false」和「字段缺失」混成一种结果。
+json_bool() {
+  local json="$1" key="$2"
+  [ -n "$json" ] || return 0
+
+  if have jq; then
+    printf '%s' "$json" \
+      | jq -r --arg k "$key" \
+          'first(.. | objects | select(has($k)) | .[$k] | select(type == "boolean")) | tostring' \
+          2>/dev/null
+    return 0
+  fi
+
+  printf '%s' "$json" \
+    | tr -d '\n' \
+    | grep -Eo "\"$key\"[[:space:]]*:[[:space:]]*(true|false)" \
+    | head -n 1 \
+    | sed 's/.*:[[:space:]]*//'
+}
+
 # 解析本次事件对应的 pane_id。
 # 1) 事件负载 HERDR_PLUGIN_EVENT_JSON —— 最准确，就是刚获得焦点的那个 pane
 # 2) Herdr 注入的 HERDR_PANE_ID
@@ -165,6 +208,34 @@ pane_agent_state() {
     *agent_not_found*)  printf 'no' ;;
     *'"agent_info"'*)   printf 'yes' ;;
     *)                  debug "agent get 返回无法识别的响应: $out"; printf 'unknown' ;;
+  esac
+}
+
+# pane 是否是当前焦点 pane。
+# 输出 yes | no | unknown，pane 已经关掉时也是 unknown（herdr pane get 查不到）。
+#
+# 存在:   {"id":"cli:pane:get","result":{"pane":{...,"focused":false,...},"type":"pane_info"}}
+# 不存在: {"error":{"code":"pane_not_found",...},"id":"cli:pane:get"}
+pane_focused_state() {
+  local pane_id="$1" out
+
+  if [ -z "$pane_id" ]; then
+    printf 'unknown'
+    return 0
+  fi
+
+  out="$("$HERDR_BIN" pane get "$pane_id" 2>&1)"
+
+  case "$out" in
+    *'"pane_info"'*) ;;
+    *pane_not_found*) debug "pane $pane_id 已不存在"; printf 'unknown'; return 0 ;;
+    *) debug "pane get 返回无法识别的响应: $out"; printf 'unknown'; return 0 ;;
+  esac
+
+  case "$(json_bool "$out" focused)" in
+    true)  printf 'yes' ;;
+    false) printf 'no' ;;
+    *)     printf 'unknown' ;;
   esac
 }
 

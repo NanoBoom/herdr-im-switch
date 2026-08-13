@@ -1,8 +1,8 @@
 id = "nanoboom.im-switch"
 name = "IM Switch"
-version = "0.1.0"
+version = "0.2.0"
 min_herdr_version = "0.8.0"
-description = "Focus an agent pane and the system input method switches to Chinese"
+description = "Focus an agent pane and the system input method switches to Chinese; leave the agent and it switches back to English"
 platforms = ["macos", "windows", "linux"]
 
 # 首次启动时把配置模板写进 $HERDR_PLUGIN_CONFIG_DIR，用户不必手动拷贝。
@@ -15,6 +15,12 @@ command = ["bash", "scripts/seed-config.sh"]
 [[events]]
 on = "pane.focused"
 command = ["bash", "scripts/on-pane-focused.sh"]
+
+# pane 上的 agent 挂载/退出时触发，负载里的 released 区分方向。
+# 只处理退出，且只在该 pane 仍是焦点 pane 时把输入法切回英文。
+[[events]]
+on = "pane.agent_detected"
+command = ["bash", "scripts/on-agent-detected.sh"]
 
 # 手动排查用：打印当前 pane、agent 检测结果与输入法状态，不改变任何状态。
 [[actions]]

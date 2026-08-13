@@ -29,25 +29,31 @@ im_current() {
   esac
 }
 
-# 本平台的中文输入法标识符
-im_target_zh() {
-  case "$(im_platform)" in
-    macos)   printf '%s' "$IM_ZH_MACOS" ;;
-    windows) printf '%s' "$IM_ZH_WINDOWS" ;;
-    *)       return 0 ;;
+# 本平台上某种语言（zh|en）的输入法标识符
+im_target() {
+  local lang="$1"
+  case "$(im_platform)/$lang" in
+    macos/zh)   printf '%s' "$IM_ZH_MACOS" ;;
+    macos/en)   printf '%s' "$IM_EN_MACOS" ;;
+    windows/zh) printf '%s' "$IM_ZH_WINDOWS" ;;
+    windows/en) printf '%s' "$IM_EN_WINDOWS" ;;
+    *)          return 0 ;;
   esac
 }
 
-# 把输入法切到中文。0 = 已生效或已跳过，1 = 失败。
-im_switch_to_zh() {
-  local platform target current cmd
+im_target_zh() { im_target zh; }
+im_target_en() { im_target en; }
+
+# 把输入法切到 lang（zh|en）。0 = 已生效或已跳过，1 = 失败。
+im_switch_to() {
+  local lang="$1" platform target current cmd
   platform="$(im_platform)"
 
   case "$platform" in
     macos)   cmd="$IM_CMD_MACOS" ;;
     windows) cmd="$IM_CMD_WINDOWS" ;;
     linux)
-      # Linux 后端暂未实现：在 config.env 里覆盖 im_switch_to_zh 之前保持静默不动作。
+      # Linux 后端暂未实现：在 config.env 里覆盖 im_switch_to 之前保持静默不动作。
       debug "Linux 暂不支持输入法切换，跳过"
       return 0
       ;;
@@ -57,9 +63,9 @@ im_switch_to_zh() {
       ;;
   esac
 
-  target="$(im_target_zh)"
+  target="$(im_target "$lang")"
   if [ -z "$target" ]; then
-    err "未配置 $platform 的中文输入法标识符"
+    err "未配置 $platform 的 $lang 输入法标识符"
     return 1
   fi
 
@@ -84,3 +90,7 @@ im_switch_to_zh() {
   debug "输入法已切换为 $target"
   return 0
 }
+
+# 语言别名。config.env 里想接管某一个方向（比如给 Linux 补后端），覆盖这两个函数即可。
+im_switch_to_zh() { im_switch_to zh; }
+im_switch_to_en() { im_switch_to en; }
